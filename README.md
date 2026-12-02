@@ -6,6 +6,8 @@
 
 <p align="center"><strong>A native macOS sketch canvas that is one shortcut away.</strong></p>
 
+<p align="center"><a href="https://quikanva.mikr13.com">quikanva.mikr13.com</a></p>
+
 <p align="center">
   <a href="https://github.com/mikr13/quikanva/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/mikr13/quikanva?sort=semver"></a>
   <a href="https://github.com/mikr13/quikanva/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/mikr13/quikanva/actions/workflows/ci.yml/badge.svg"></a>
@@ -16,7 +18,7 @@
 
 [![Download for macOS](https://img.shields.io/badge/Download_for_macOS-DMG-2563EB?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/mikr13/quikanva/releases/latest/download/Quikanva.dmg)
 
-[![Quikanva: a canvas one shortcut away](docs/assets/social/github-social-preview.png)](https://github.com/mikr13/quikanva/releases)
+[![Quikanva: a canvas one shortcut away](docs/assets/social/github-social-preview.png)](https://quikanva.mikr13.com)
 
 Quikanva is a free, open-source visual scratchpad for Mac. Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>K</kbd>, sketch an idea with shapes, arrows, text, images, or freehand ink, then copy or export it. There is no account, cloud workspace, or document setup to get between the thought and the canvas.
 
