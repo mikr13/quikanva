@@ -103,7 +103,10 @@ struct CanvasPanelView: View {
                 tool: tool,
                 style: style,
                 toolShortcuts: toolShortcuts,
-                command: canvasCommand
+                command: canvasCommand,
+                onCopyImage: { Exporter.copyToClipboard(scene, background: includeExportBackground) },
+                onExportPNG: { Exporter.exportWithPanel(scene, format: .png, suggestedName: doc.title,
+                                                       background: includeExportBackground) }
             ) { updated in
                 scene = updated
                 autosave.schedule(updated)

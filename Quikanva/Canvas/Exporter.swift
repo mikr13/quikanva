@@ -30,6 +30,7 @@ enum Exporter {
                                          bitsPerPixel: 0),
               let nsCtx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
         let ctx = nsCtx.cgContext
+        ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
 
         if background {
             ctx.setFillColor(scene.background?.cgColor ?? RGBAColor.beige.cgColor)

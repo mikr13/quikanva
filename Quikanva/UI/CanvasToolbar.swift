@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum QuikanvaMotion {
@@ -429,58 +430,22 @@ private struct CanvasStyleInspector: View {
                 Toggle("Image shadow", isOn: $imageShadow)
             }
 
-            Slider(value: binding(style.strokeWidth, StyleEdit.strokeWidth), in: 0.5 ... 8, step: 0.5) {
-                Text("Stroke width")
-            } minimumValueLabel: {
-                Text("0.5")
-                    .font(.caption2)
-            } maximumValueLabel: {
-                Text("8")
-                    .font(.caption2)
-            }
-
-            Slider(value: binding(style.opacity, StyleEdit.opacity), in: 0.05 ... 1, step: 0.05) {
-                Text("Opacity")
-            } minimumValueLabel: {
-                Text("0")
-                    .font(.caption2)
-            } maximumValueLabel: {
-                Text("1")
-                    .font(.caption2)
-            }
+            slider("Stroke width", value: binding(style.strokeWidth, StyleEdit.strokeWidth),
+                   range: 0.5 ... 8, step: 0.5, minimum: "0.5", maximum: "8")
+            slider("Opacity", value: binding(style.opacity, StyleEdit.opacity),
+                   range: 0.05 ... 1, step: 0.05, minimum: "0.05", maximum: "1")
 
             if style.drawingStyle == .handDrawn {
-                Slider(value: binding(style.roughness, StyleEdit.roughness), in: 0 ... 2.5, step: 0.1) {
-                    Text("Roughness")
-                } minimumValueLabel: {
-                    Text("Clean")
-                        .font(.caption2)
-                } maximumValueLabel: {
-                    Text("Loose")
-                        .font(.caption2)
-                }
+                slider("Roughness", value: binding(style.roughness, StyleEdit.roughness),
+                       range: 0 ... 2.5, step: 0.1, minimum: "Clean", maximum: "Loose")
             }
 
-            Slider(value: binding(style.fontSize, StyleEdit.fontSize), in: 10 ... 72, step: 1) {
-                Text("Text size")
-            } minimumValueLabel: {
-                Text("10")
-                    .font(.caption2)
-            } maximumValueLabel: {
-                Text("72")
-                    .font(.caption2)
-            }
+            slider("Text size", value: binding(style.fontSize, StyleEdit.fontSize),
+                   range: 10 ... 72, step: 1, minimum: "10", maximum: "72")
 
             if showsCurve {
-                Slider(value: $curve, in: -1 ... 1, step: 0.05) {
-                    Text("Line curve")
-                } minimumValueLabel: {
-                    Text("Left")
-                        .font(.caption2)
-                } maximumValueLabel: {
-                    Text("Right")
-                        .font(.caption2)
-                }
+                slider("Line curve", value: $curve, range: -1 ... 1, step: 0.05,
+                       minimum: "Left", maximum: "Right")
             }
 
             Menu("Font family") {
@@ -509,6 +474,7 @@ private struct CanvasStyleInspector: View {
         }
         .padding(16)
         .frame(width: 280)
+        .accessibilityElement(children: .contain)
         .opacity(isVisible ? 1 : 0)
         .scaleEffect(isVisible ? 1 : 0.98, anchor: .bottom)
         .offset(y: isVisible ? 0 : 6)
@@ -523,8 +489,54 @@ private struct CanvasStyleInspector: View {
         }
     }
 
+    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
+                        step: Double, minimum: String, maximum: String) -> some View {
+        HStack {
+            Text(title)
+            Text(minimum).font(.caption2).accessibilityHidden(true)
+            CanvasStyleSlider(value: value, range: range, step: step, label: title)
+                .frame(minWidth: 80)
+            Text(maximum).font(.caption2).accessibilityHidden(true)
+        }
+    }
+
     private func binding<Value>(_ value: Value, _ edit: @escaping (Value) -> StyleEdit) -> Binding<Value> {
         Binding(get: { value }, set: { onEdit(edit($0)) })
+    }
+}
+
+/// Native sliders retain adjustable accessibility controls inside the SwiftUI popover.
+private struct CanvasStyleSlider: NSViewRepresentable {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let label: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSSlider {
+        let slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound,
+                              target: context.coordinator, action: #selector(Coordinator.changed(_:)))
+        slider.isContinuous = true
+        slider.setAccessibilityLabel(label)
+        return slider
+    }
+
+    func updateNSView(_ slider: NSSlider, context: Context) {
+        context.coordinator.parent = self
+        if slider.doubleValue != value { slider.doubleValue = value }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var parent: CanvasStyleSlider
+        init(_ parent: CanvasStyleSlider) { self.parent = parent }
+
+        @objc func changed(_ slider: NSSlider) {
+            let value = parent.range.lowerBound
+                + ((slider.doubleValue - parent.range.lowerBound) / parent.step).rounded() * parent.step
+            parent.value = min(parent.range.upperBound, max(parent.range.lowerBound, value))
+        }
     }
 }
 
