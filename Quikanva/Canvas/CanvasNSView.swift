@@ -143,6 +143,8 @@ final class CanvasNSView: NSView {
     var onImageShadowChange: ((Bool?) -> Void)?
     var onCurveChange: ((Double?) -> Void)?
     var onCommandHandled: (() -> Void)?
+    var onCopyImage: (() -> Void)?
+    var onExportPNG: (() -> Void)?
     var command: CanvasCommand? {
         didSet {
             guard let command, command != oldValue else { return }
@@ -236,6 +238,7 @@ final class CanvasNSView: NSView {
         committedSceneView.owner = self
         liveOverlayView.owner = self
         for subview in [committedSceneView, liveOverlayView] {
+            subview.wantsLayer = true
             subview.translatesAutoresizingMaskIntoConstraints = false
             addSubview(subview)
             NSLayoutConstraint.activate([
@@ -641,6 +644,8 @@ final class CanvasNSView: NSView {
                 element.points[1] = Point(p)
             }
             live = element
+            liveOverlayView.needsDisplay = true
+            return
         case .erasing:
             eraseAt(p)
         case .moving(let original, let origin, let starts):
@@ -722,8 +727,12 @@ final class CanvasNSView: NSView {
             scene.elements[index].points = points
         case .selecting(let start, _, let additive, let initial):
             drag = .selecting(start: start, current: p, additive: additive, initial: initial)
+            liveOverlayView.needsDisplay = true
+            return
         case .placingText(let start, _):
             drag = .placingText(start: start, current: p)
+            liveOverlayView.needsDisplay = true
+            return
         case .panning(let original, let startPan, let startMouse):
             let now = convert(event.locationInWindow, from: nil)
             scene.camera.panX = Double(startPan.x + now.x - startMouse.x)
@@ -900,13 +909,28 @@ final class CanvasNSView: NSView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard textEditor == nil,
-              event.modifierFlags.contains(.command),
-              event.charactersIgnoringModifiers?.lowercased() == "v" else {
+        let flags = event.modifierFlags
+        guard flags.contains(.command), flags.intersection([.option, .control]).isEmpty else {
             return super.performKeyEquivalent(with: event)
         }
-        pasteSelection()
-        return true
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "e" where !flags.contains(.shift):
+            guard let onExportPNG else { break }
+            endTextEditing()
+            onExportPNG()
+            return true
+        case "c" where flags.contains(.shift):
+            guard let onCopyImage else { break }
+            endTextEditing()
+            onCopyImage()
+            return true
+        case "v" where textEditor == nil && !flags.contains(.shift):
+            pasteSelection()
+            return true
+        default:
+            break
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     private func movementKey(for event: NSEvent) -> String? {

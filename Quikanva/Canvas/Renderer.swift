@@ -75,11 +75,30 @@ enum Sketch {
         }
     }
 
-    static func ellipsePoints(in rect: CGRect, count: Int = 22) -> [CGPoint] {
-        (0 ..< count).map { i in
-            let t = Double(i) / Double(count) * 2 * .pi
-            return CGPoint(x: rect.midX + CGFloat(cos(t)) * rect.width / 2,
-                           y: rect.midY + CGFloat(sin(t)) * rect.height / 2)
+    static func roughEllipse(in rect: CGRect, roughness: Double, rng: inout SketchRNG, into path: CGMutablePath) {
+        let jitter = CGFloat(max(1, min(6, Double(min(rect.width, rect.height)) * 0.02)) * roughness)
+        let controlX = rect.width / 2 * 0.5522847498307936
+        let controlY = rect.height / 2 * 0.5522847498307936
+        for pass in 0 ..< 2 {
+            let amount = jitter * (pass == 0 ? 1 : 0.55)
+            let right = CGPoint(x: rect.maxX + rng.signed() * amount, y: rect.midY + rng.signed() * amount)
+            let bottom = CGPoint(x: rect.midX + rng.signed() * amount, y: rect.maxY + rng.signed() * amount)
+            let left = CGPoint(x: rect.minX + rng.signed() * amount, y: rect.midY + rng.signed() * amount)
+            let top = CGPoint(x: rect.midX + rng.signed() * amount, y: rect.minY + rng.signed() * amount)
+            path.move(to: right)
+            path.addCurve(to: bottom,
+                          control1: CGPoint(x: right.x, y: right.y + controlY),
+                          control2: CGPoint(x: bottom.x + controlX, y: bottom.y))
+            path.addCurve(to: left,
+                          control1: CGPoint(x: bottom.x - controlX, y: bottom.y),
+                          control2: CGPoint(x: left.x, y: left.y + controlY))
+            path.addCurve(to: top,
+                          control1: CGPoint(x: left.x, y: left.y - controlY),
+                          control2: CGPoint(x: top.x - controlX, y: top.y))
+            path.addCurve(to: right,
+                          control1: CGPoint(x: top.x + controlX, y: top.y),
+                          control2: CGPoint(x: right.x, y: right.y - controlY))
+            path.closeSubpath()
         }
     }
 }
@@ -101,7 +120,11 @@ private final class CachedImage: NSObject, @unchecked Sendable {
 }
 
 private final class RoughPathCache: @unchecked Sendable {
-    private let storage = NSCache<NSString, CachedPath>()
+    private let storage: NSCache<NSString, CachedPath> = {
+        let cache = NSCache<NSString, CachedPath>()
+        cache.countLimit = 4_096
+        return cache
+    }()
 
     func path(forKey key: NSString) -> CGPath? {
         storage.object(forKey: key)?.path
@@ -113,14 +136,19 @@ private final class RoughPathCache: @unchecked Sendable {
 }
 
 private final class ImageCache: @unchecked Sendable {
-    private let storage = NSCache<NSString, CachedImage>()
+    private let storage: NSCache<NSString, CachedImage> = {
+        let cache = NSCache<NSString, CachedImage>()
+        cache.countLimit = 128
+        cache.totalCostLimit = 128 * 1_024 * 1_024
+        return cache
+    }()
 
     func image(forKey key: NSString) -> CGImage? {
         storage.object(forKey: key)?.image
     }
 
     func insert(_ image: CGImage, forKey key: NSString) {
-        storage.setObject(CachedImage(image), forKey: key)
+        storage.setObject(CachedImage(image), forKey: key, cost: image.bytesPerRow * image.height)
     }
 }
 
@@ -202,7 +230,7 @@ enum Renderer {
                 corners = [CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.midY),
                            CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.midY)]
             default:
-                corners = Sketch.ellipsePoints(in: rect)
+                corners = []
             }
             let shape = shapePath(for: el.kind, in: rect)
             switch el.style.fillStyle {
@@ -215,9 +243,14 @@ enum Renderer {
             case .hachure:
                 drawHachure(shape, in: rect, color: el.style.visibleFillColor.cgColor, ctx: ctx)
             }
-            let path = el.style.drawingStyle == .precise
-                ? shape
-                : roughPolygonPath(for: el, corners: corners, roughness: rough, rng: &rng)
+            let path: CGPath
+            if el.style.drawingStyle == .precise {
+                path = shape
+            } else if el.kind == .ellipse {
+                path = roughEllipsePath(for: el, in: rect, roughness: rough, rng: &rng)
+            } else {
+                path = roughPolygonPath(for: el, corners: corners, roughness: rough, rng: &rng)
+            }
             ctx.addPath(path)
             ctx.setStrokeColor(el.style.stroke.cgColor)
             ctx.strokePath()
@@ -359,6 +392,18 @@ enum Renderer {
         default:
             break
         }
+        return path
+    }
+
+    private static func roughEllipsePath(for element: Element,
+                                         in rect: CGRect,
+                                         roughness: Double,
+                                         rng: inout SketchRNG) -> CGPath {
+        let key = "ellipse-\(element.hashValue)" as NSString
+        if let cached = roughPathCache.path(forKey: key) { return cached }
+        let path = CGMutablePath()
+        Sketch.roughEllipse(in: rect, roughness: roughness, rng: &rng, into: path)
+        roughPathCache.insert(path, forKey: key)
         return path
     }
 

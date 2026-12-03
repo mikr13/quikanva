@@ -321,6 +321,8 @@ private struct GallerySelectionToolbar: View {
         .controlSize(.small)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Sketch selection")
     }
 
     private var separator: some View {

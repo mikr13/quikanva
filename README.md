@@ -185,12 +185,12 @@ Raycast script commands are included in [`integrations/raycast`](integrations/ra
 
 Everything under [Features](#features) is available today. Here is what comes next.
 
+- [x] Performance audit completed for 600-element drawing, panning, zooming, autosave, and exports; remaining hitches & full manual QA sign-off are pending.
+
 ### Planned
 
 - [ ] PDF and SVG export
 - [ ] Import of Excalidraw files
-- [ ] Performance audit in Instruments: no dropped frames while drawing, panning, and zooming 500+ sketch-style elements
-- [ ] Full manual QA pass: every tool, resize and rotate, multi-select, the undo chain, closing without saving, reopening, exports, hotkey, Raycast, and URL launch, dark mode, Reduced Motion, and VoiceOver
 
 ### Not planned
 

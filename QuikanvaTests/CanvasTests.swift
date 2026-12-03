@@ -7,6 +7,79 @@ import SwiftUI
 
 @MainActor
 final class CanvasTests: XCTestCase {
+    func testTransparentExportHasClearPaddingAndVisibleContent() throws {
+        let scene = CanvasScene(elements: [Element(kind: .rectangle,
+                                                    points: [Point(x: 0, y: 0), Point(x: 100, y: 80)])],
+                                background: .beige)
+        let transparent = try XCTUnwrap(Exporter.bitmap(for: scene, scale: 1, background: false))
+        let opaque = try XCTUnwrap(Exporter.bitmap(for: scene, scale: 1, background: true))
+        XCTAssertEqual(try XCTUnwrap(transparent.colorAt(x: 0, y: 0)).alphaComponent, 0)
+        XCTAssertEqual(try XCTUnwrap(opaque.colorAt(x: 0, y: 0)).alphaComponent, 1)
+        let image = try XCTUnwrap(Exporter.data(for: scene, format: .png, background: false))
+        let decoded = try XCTUnwrap(NSBitmapImageRep(data: image))
+        XCTAssertEqual(try XCTUnwrap(decoded.colorAt(x: 0, y: 0)).alphaComponent, 0)
+        XCTAssertTrue((0 ..< decoded.pixelsWide).contains { x in
+            (0 ..< decoded.pixelsHigh).contains { y in (decoded.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0 }
+        })
+    }
+
+    func testExportShortcutsWorkBeforeOpeningTheShareMenu() {
+        let view = CanvasNSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let window = testWindow(for: view)
+        defer { window.orderOut(nil) }
+        var exports = 0
+        var copies = 0
+        view.onExportPNG = { exports += 1 }
+        view.onCopyImage = { copies += 1 }
+
+        XCTAssertTrue(view.performKeyEquivalent(with: keyEvent(for: window, modifiers: .command,
+                                                               characters: "e", keyCode: 14)))
+        XCTAssertTrue(view.performKeyEquivalent(with: keyEvent(for: window, modifiers: [.command, .shift],
+                                                               characters: "C", keyCode: 8)))
+        XCTAssertFalse(view.performKeyEquivalent(with: keyEvent(for: window, modifiers: [.command, .option],
+                                                                characters: "e", keyCode: 14)))
+        XCTAssertEqual(exports, 1)
+        XCTAssertEqual(copies, 1)
+    }
+
+    func testHandDrawnEllipseIsDeterministicAndStaysNearItsBounds() {
+        let rect = CGRect(x: 20, y: 30, width: 180, height: 90)
+        for seed: UInt64 in [1, 42, 600] {
+            let first = CGMutablePath()
+            var firstRNG = SketchRNG(seed: seed)
+            Sketch.roughEllipse(in: rect, roughness: 1.2, rng: &firstRNG, into: first)
+            let second = CGMutablePath()
+            var secondRNG = SketchRNG(seed: seed)
+            Sketch.roughEllipse(in: rect, roughness: 1.2, rng: &secondRNG, into: second)
+
+            XCTAssertEqual(pathSignature(first), pathSignature(second))
+            XCTAssertTrue(rect.insetBy(dx: -6, dy: -6).contains(first.boundingBoxOfPath))
+            XCTAssertGreaterThan(first.boundingBoxOfPath.width, rect.width - 6)
+            XCTAssertGreaterThan(first.boundingBoxOfPath.height, rect.height - 6)
+        }
+    }
+
+    func testLiveStrokeDoesNotInvalidateCommittedDrawing() throws {
+        let view = CanvasNSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let window = testWindow(for: view)
+        defer { window.orderOut(nil) }
+        window.makeKeyAndOrderFront(nil)
+        view.layoutSubtreeIfNeeded()
+        view.scene = CanvasScene(elements: [Element(kind: .rectangle,
+                                                    points: [Point(x: 20, y: 20), Point(x: 100, y: 100)])])
+        let committedDrawing = try XCTUnwrap(view.subviews.first)
+        view.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), window: window))
+        view.displayIfNeeded()
+        view.needsDisplay = false
+        view.subviews.forEach { $0.needsDisplay = false }
+
+        view.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 200, y: 180), window: window))
+
+        XCTAssertFalse(committedDrawing.needsDisplay, "Live ink must reuse the committed drawing")
+        view.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 200, y: 180), window: window))
+        XCTAssertEqual(view.scene.elements.count, 2)
+    }
+
     func testSceneCodableRoundTrip() throws {
         var image = Element(kind: .image,
                             points: [Point(x: 10, y: 20), Point(x: 210, y: 160)])

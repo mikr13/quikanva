@@ -22,6 +22,8 @@ struct CanvasRepresentable: NSViewRepresentable {
     var style: ElementStyle
     var toolShortcuts: ToolShortcutConfiguration
     var command: CanvasCommand?
+    var onCopyImage: (() -> Void)? = nil
+    var onExportPNG: (() -> Void)? = nil
     var onChange: (CanvasScene) -> Void
     var onToolChange: (ToolKind) -> Void
     var onSelectionChange: (ElementStyle?, Bool) -> Void
@@ -67,6 +69,8 @@ struct CanvasRepresentable: NSViewRepresentable {
         view.onImageShadowChange = { shadow in coordinator.deliver { onImageShadowChange(shadow) } }
         view.onCurveChange = { curve in coordinator.deliver { onCurveChange(curve) } }
         view.onCommandHandled = { coordinator.deliver(onCommandHandled) }
+        view.onCopyImage = onCopyImage
+        view.onExportPNG = onExportPNG
         view.tool = tool
         view.style = style
         view.toolShortcuts = toolShortcuts
