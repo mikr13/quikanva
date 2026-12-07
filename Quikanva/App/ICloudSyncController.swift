@@ -37,34 +37,7 @@ final class ICloudSyncController: ObservableObject {
             catch { statusMessage = "CloudKit schema initialization failed: \(error.localizedDescription)" }
         }
 #endif
-        NotificationCenter.default.publisher(for: ModelContext.didSave)
-            .sink { [weak self] _ in
-                // SwiftData saves on the main actor in this app; defer to avoid reentrancy.
-                Task { @MainActor in self?.requestSync() }
-            }.store(in: &observers)
-        NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange)
-            .sink { [weak self] _ in Task { @MainActor in self?.requestSync() } }
-            .store(in: &observers)
-        NotificationCenter.default.publisher(for: NSPersistentCloudKitContainer.eventChangedNotification)
-            .sink { [weak self] notification in
-                guard let event = notification.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey]
-                        as? NSPersistentCloudKitContainer.Event else { return }
-                let message = event.error?.localizedDescription
-                Task { @MainActor in
-                    guard let self, self.isEnabled else { return }
-                    if let message {
-                        self.statusMessage = "iCloud transfer failed. Local sketches are kept. \(message)"
-                    } else if event.endDate != nil, event.type == .import {
-                        self.requestSync()
-                    }
-                }
-            }.store(in: &observers)
-        NotificationCenter.default.publisher(for: .CKAccountChanged)
-            .sink { [weak self] _ in Task { @MainActor in await self?.accountChanged() } }
-            .store(in: &observers)
-        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
-            .sink { [weak self] _ in Task { @MainActor in self?.requestSync() } }
-            .store(in: &observers)
+        observers = observeSyncNotifications(from: .default)
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
@@ -72,6 +45,37 @@ final class ICloudSyncController: ObservableObject {
             }
         }
         if isEnabled { requestSync() }
+    }
+
+    func observeSyncNotifications(from center: NotificationCenter) -> Set<AnyCancellable> {
+        // Core Data and CloudKit can post on private queues. Deliver on the main
+        // queue before entering any of this controller's main-actor closures.
+        [
+            center.publisher(for: ModelContext.didSave)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.requestSync() },
+            center.publisher(for: .NSPersistentStoreRemoteChange)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.requestSync() },
+            center.publisher(for: NSPersistentCloudKitContainer.eventChangedNotification)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] notification in
+                    guard let self, self.isEnabled,
+                          let event = notification.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey]
+                            as? NSPersistentCloudKitContainer.Event else { return }
+                    if let error = event.error {
+                        self.statusMessage = "iCloud transfer failed. Local sketches are kept. \(error.localizedDescription)"
+                    } else if event.endDate != nil, event.type == .import {
+                        self.requestSync()
+                    }
+                },
+            center.publisher(for: .CKAccountChanged)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.accountChanged() },
+            center.publisher(for: NSApplication.didBecomeActiveNotification)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.requestSync() }
+        ]
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -133,7 +137,7 @@ final class ICloudSyncController: ObservableObject {
             guard generation == expectedGeneration, !Task.isCancelled else { return }
             guard status == .available else {
                 // Do not attach the working store to an absent or different account.
-                if status == .noAccount { await accountChanged() }
+                if status == .noAccount { accountChanged() }
                 else { statusMessage = "iCloud is temporarily unavailable. Changes are saved locally." }
                 return
             }
@@ -141,7 +145,7 @@ final class ICloudSyncController: ObservableObject {
             guard generation == expectedGeneration, !Task.isCancelled else { return }
             let accountHash = CanvasStorage.hash(Data(user.recordName.utf8))
             if let previous = UserDefaults.standard.string(forKey: Self.accountKey), previous != accountHash {
-                await accountChanged()
+                accountChanged()
                 return
             }
             UserDefaults.standard.set(accountHash, forKey: Self.accountKey)
@@ -168,7 +172,7 @@ final class ICloudSyncController: ObservableObject {
         }
     }
 
-    private func accountChanged() async {
+    private func accountChanged() {
         setEnabled(false)
         canEnable = false
         statusMessage = "iCloud account changed. Local sketches are kept. Enable sync again to use the current account."

@@ -7,6 +7,20 @@ import XCTest
 
 @MainActor
 final class ICloudSyncTests: XCTestCase {
+    func testSyncObserversAcceptBackgroundStoreNotifications() async {
+        let center = NotificationCenter()
+        let observers = ICloudSyncController.shared.observeSyncNotifications(from: center)
+        defer { observers.forEach { $0.cancel() } }
+
+        // NotificationCenter invokes subscribers on the posting queue by default.
+        // Entering a main-actor sink there would terminate the test host.
+        await Task.detached {
+            center.post(name: .NSPersistentStoreRemoteChange, object: nil)
+            center.post(name: ModelContext.didSave, object: nil)
+            center.post(name: NSPersistentCloudKitContainer.eventChangedNotification, object: nil)
+        }.value
+    }
+
     func testReleaseStoreMigratesWithoutLosingSketchMetadata() throws {
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "LegacyStore", withExtension: nil))
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
